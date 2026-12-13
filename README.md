@@ -49,7 +49,7 @@ OAuth-wise there is no exposure either way: a stranger who somehow reaches your 
 tools/export.sh "https://x.com/<user>/article/<id>"            # download → out/
 tools/export.sh "https://x.com/<user>/article/<id>" drive      # Drive upload (JSON receipt)
 tools/export.sh "https://x.com/<user>/article/<id>" both pdf   # both, PDF format
-XATK_WORKER_URL=http://localhost:8787 tools/export.sh ...      # against `wrangler dev`
+WORKER_URL=http://localhost:8787 tools/export.sh ...           # against `wrangler dev`
 ```
 
 ## Deploy
@@ -116,12 +116,25 @@ src/sanitize.js — inline sanitizer (allowlist → sanitized inline HTML)
 src/images.js   — image fetch + magic-byte sniffing
 src/epub.js     — EPUB 3 packaging (JSZip), Kobo-tuned CSS
 src/pdf.js      — PDF renderer (pdf-lib, A4, styled inline runs)
+src/cjk-font.js — shared CJK support: fetch coverage font, subset via hb-subset wasm
+src/harfbuzz-subset.wasm — hb-subset (HarfBuzz) compiled module
 src/drive.js    — OAuth refresh-token exchange + resumable upload
 tools/get-refresh-token.mjs — one-time OAuth consent helper
 ```
 
+## CJK support
+
+Articles containing non-WinAnsi text (Chinese, Japanese, Korean, …) automatically get a font embedded:
+
+- Fetch `NotoSansCJKsc` (~16 MB, covers zh/ja/ko) once per request via the Workers Cache API
+- Subset it to just the article's codepoints with `hb-subset` (HarfBuzz compiled to wasm — workerd forbids runtime compilation, so it ships as a `CompiledWasm` module)
+- **EPUB**: embeds the subset (~100–150 KB) as `OEBPS/fonts/cjk.otf` + `@font-face` — needed because Kobo devices may lack CJK system fonts
+- **PDF**: embeds the subset whole via pdf-lib; declared types are fixed post-`flush()` to `CIDFontType0`/`FontFile3`/`OpenType` (pdf-lib mislabels CFF streams as TrueType — `font.cff` never matches fontkit's `font["CFF "]`)
+
+English articles skip all of this — no font is fetched or embedded.
+
 ## Limitations
 
-- PDF uses standard WinAnsi fonts — non-Latin glyphs (CJK, emoji) render as `?`
+- Emoji render as a box (Noto CJK has no emoji glyphs)
 - PDF hyperlinks are styled but not clickable
 - `deliver=drive` requires the secrets above; otherwise `503 drive-not-configured`
