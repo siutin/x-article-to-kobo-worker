@@ -4,7 +4,7 @@
 # Optional shared secret — when set, /export requires "Authorization: Bearer <token>".
 AUTH_TOKEN=
 
-# Google Drive upload (OAuth "Web application" client + refresh token).
+# Google Drive upload (OAuth "Desktop app" client + refresh token).
 # Leave unset to run in download-only mode.
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=

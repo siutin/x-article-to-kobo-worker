@@ -88,7 +88,7 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
 
 6. Optional: change `DRIVE_FOLDER_PATH` in `wrangler.toml` (`[vars]`).
 
-> Personal use needs no app verification — an unverified production app still issues refresh tokens; the restricted `drive` scope just shows an "unverified app" notice at consent (Advanced → Continue). **Publishing to production requires a homepage URL + privacy policy URL on an authorised (Search-Console-verified) domain** — a real domain you own; `workers.dev`/`github.io` are public suffixes and can't be authorised. Without one the app must stay in Testing and refresh tokens expire every 7 days. If you ever want the app verified, the `drive` scope would require restricted-scope verification + a third-party security assessment — see [`docs/verification.md`](docs/verification.md), with [`docs/privacy.md`](docs/privacy.md) and [`docs/terms.md`](docs/terms.md) ready to publish.
+> Personal use needs no app verification — an unverified production app still issues refresh tokens; the restricted `drive` scope just shows an "unverified app" notice at consent (Advanced → Continue). Publishing to production requires a homepage URL + privacy policy URL — declare `github.com` (or any host you publish them on) under Branding → Authorised domains, then point the links at this repo's `docs/privacy.md` / `docs/terms.md`; Search Console verification is only needed if you submit the app itself for verification. If you ever want the app verified, the `drive` scope would require restricted-scope verification + a third-party security assessment — see [`docs/verification.md`](docs/verification.md).
 
 ## How it works
 
