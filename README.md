@@ -63,6 +63,10 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
 
 6. Optional: change `DRIVE_FOLDER_PATH` in `wrangler.toml` (`[vars]`).
 
+> Personal use needs no app verification — an unverified production app still issues refresh tokens, and `drive.file` being non-sensitive means no warning screen either. If you ever want the app verified (e.g. to let others use it), everything Google asks for is prepared in [`docs/verification.md`](docs/verification.md), with [`docs/privacy.md`](docs/privacy.md) and [`docs/terms.md`](docs/terms.md) ready to publish.
+
+> **Caveat — `drive.file` can't see folders it didn't create.** If your `Rakuten Kobo` folder already exists (e.g. you created it manually per Kobo's instructions), the worker won't find it and will create a **second** folder with the same name. Fix once: in Drive, move any existing files into the worker-created folder and delete the old one — so exactly one `Rakuten Kobo` remains and Kobo syncs the right one. (This is why the browser extension keeps the full `drive` scope; the worker accepts the trade-off to stay on a non-sensitive scope.)
+
 ## How it works
 
 ```
