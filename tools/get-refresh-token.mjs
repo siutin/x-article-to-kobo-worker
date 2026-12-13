@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-// One-time helper: runs the OAuth consent flow against a "Web application"
+// One-time helper: runs the OAuth consent flow against a "Desktop app"
 // client and prints the refresh token for `wrangler secret put`.
+// (Desktop clients allow the http://127.0.0.1:8788/callback loopback
+// redirect without registration; a "Web application" client works too if
+// you register that redirect URI.)
 //
 // Prereqs (Google Cloud console):
-//   1. OAuth consent screen set to "In production" (Testing expires refresh
+//   1. Consent as the Google account that OWNS the target Drive folder —
+//      the refresh token's Drive is the consenting account's. If several
+//      accounts are signed in, append &login_hint=<email> to the auth URL.
+//   2. OAuth consent screen set to "In production" (Testing expires refresh
 //      tokens after 7 days). "In production" does not require app
 //      verification — an unverified app still issues refresh tokens.
 //      `drive` is a restricted scope, so consent shows an "unverified app"
 //      warning once — proceed via "Advanced → Continue". The full scope is
 //      deliberate: drive.file cannot see folders it didn't create, and a
 //      pre-existing "Rakuten Kobo" folder predates this app.
-//   2. OAuth client of type "Web application" with redirect URI
-//      http://127.0.0.1:8788/callback registered.
 //   3. Drive API enabled.
 //
 // Usage: node tools/get-refresh-token.mjs <client_id> <client_secret>

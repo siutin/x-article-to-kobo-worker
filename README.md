@@ -66,7 +66,7 @@ Drive upload needs three secrets (see below); without them the worker still work
 The worker uses an OAuth **refresh token**, not a service account — service accounts have zero storage quota and can only write to Workspace Shared Drives (personal Gmail can't create them).
 
 1. In Google Cloud console, on the project used by the extension (or a new one): **enable the Drive API**, set the OAuth consent screen to **In production** (the default "Testing" expires refresh tokens after 7 days).
-2. Create an OAuth client of type **Web application** with redirect URI `http://127.0.0.1:8788/callback`. (This is a *different* client from the extension's "Chrome Extension" client — the extension's ID doesn't support the refresh-token flow.)
+2. Create an OAuth client of type **Desktop app** (loopback `http://127.0.0.1` redirect needs no registration; a **Web application** client also works if you register `http://127.0.0.1:8788/callback`). This is a *different* client from the extension's "Chrome Extension" client — the extension's ID doesn't support the refresh-token flow.
 3. Add the `https://www.googleapis.com/auth/drive` scope on the consent screen's Scopes page — same choice as the extension and for the same reason: `drive.file` can only see folders the app created itself, while Kobo's `Rakuten Kobo` folder almost always predates this app, so the narrower scope would land files in a duplicate folder Kobo never syncs. `drive` is a *restricted* scope — for personal use that just means one "unverified app → Advanced" click-through at consent; it would only matter if you later verify/distribute the app.
 4. Run the one-time consent helper:
 
@@ -74,6 +74,8 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
    node tools/get-refresh-token.mjs <client_id> <client_secret>
    # open the printed URL, approve, refresh token prints
    ```
+
+   **Consent as the Google account that owns the Drive folder.** The refresh token's Drive is the consenting account's — if several accounts are signed in, append `&login_hint=<email>` to the printed URL to force the right one. Consenting the wrong account is how files end up in a newly created duplicate `Rakuten Kobo` folder in somebody else's Drive.
 
 5. Set the secrets:
 
@@ -86,7 +88,7 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
 
 6. Optional: change `DRIVE_FOLDER_PATH` in `wrangler.toml` (`[vars]`).
 
-> Personal use needs no app verification — an unverified production app still issues refresh tokens; the restricted `drive` scope just shows an "unverified app" notice at consent (Advanced → Continue). If you ever want the app verified, the `drive` scope would require restricted-scope verification + a third-party security assessment — see [`docs/verification.md`](docs/verification.md), with [`docs/privacy.md`](docs/privacy.md) and [`docs/terms.md`](docs/terms.md) ready to publish.
+> Personal use needs no app verification — an unverified production app still issues refresh tokens; the restricted `drive` scope just shows an "unverified app" notice at consent (Advanced → Continue). **Publishing to production requires a homepage URL + privacy policy URL on an authorised (Search-Console-verified) domain** — a real domain you own; `workers.dev`/`github.io` are public suffixes and can't be authorised. Without one the app must stay in Testing and refresh tokens expire every 7 days. If you ever want the app verified, the `drive` scope would require restricted-scope verification + a third-party security assessment — see [`docs/verification.md`](docs/verification.md), with [`docs/privacy.md`](docs/privacy.md) and [`docs/terms.md`](docs/terms.md) ready to publish.
 
 ## How it works
 
