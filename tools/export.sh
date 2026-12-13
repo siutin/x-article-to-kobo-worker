@@ -28,16 +28,22 @@ BODY="{\"u\":\"$URL\",\"deliver\":\"$DELIVER\",\"format\":\"$FORMAT\""
 [ -n "$FOLDER" ] && BODY="$BODY,\"folder\":\"$FOLDER\""
 BODY="$BODY}"
 
-if [ "$DELIVER" = "file" ] || [ "$DELIVER" = "both" ]; then
-  mkdir -p out
-  before=$(ls -t out/ 2>/dev/null | head -1)
-  curl -sS -X POST "$WORKER/export" "${AUTH[@]}" \
-    -H 'Content-Type: application/json' -d "$BODY" \
-    -OJ -w "http %{http_code}  %{size_download}B\n" --create-dirs --output-dir out/
-  newest=$(ls -t out/ 2>/dev/null | head -1)
-  [ "$newest" != "$before" ] && echo "saved: out/$newest"
+mkdir -p out
+HEADERS=$(mktemp)
+BODYFILE=$(mktemp)
+trap 'rm -f "$HEADERS" "$BODYFILE"' EXIT
+
+http=$(curl -sS -X POST "$WORKER/export" "${AUTH[@]}" \
+  -H 'Content-Type: application/json' -d "$BODY" \
+  -D "$HEADERS" -o "$BODYFILE" -w "%{http_code}")
+
+ctype=$(grep -i '^content-type:' "$HEADERS" | tail -1 | tr -d '\r')
+if echo "$ctype" | grep -qi 'application/json'; then
+  cat "$BODYFILE"; echo
 else
-  curl -sS -X POST "$WORKER/export" "${AUTH[@]}" \
-    -H 'Content-Type: application/json' -d "$BODY"
-  echo
+  fname=$(sed -n 's/.*filename="\([^"]*\)".*/\1/ip' "$HEADERS" | tail -1)
+  [ -z "$fname" ] && fname="export.$FORMAT"
+  mv "$BODYFILE" "out/$fname"
+  echo "saved: out/$fname"
 fi
+echo "http $http"
