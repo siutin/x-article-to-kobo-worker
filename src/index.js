@@ -26,6 +26,7 @@ export default {
         usage: "POST /export {u, format?, deliver?} or GET /export?u=<url>",
         format: "epub | pdf (default epub)",
         deliver: "file | drive | both (default file)",
+        auth: env.AUTH_TOKEN ? "required" : "open-downloads",
         drive: driveConfigured(env) ? "configured" : "not-configured",
       });
     }
@@ -86,6 +87,12 @@ export default {
       let driveFile = null;
       let driveError = null;
       if (deliver !== "file") {
+        // Drive delivery writes into the owner's Drive using a stored
+        // refresh token — without AUTH_TOKEN anyone who finds this URL could
+        // spam it. Downloads-only is the safe open mode.
+        if (!env.AUTH_TOKEN) {
+          return json({ error: "drive-requires-auth-token" }, 403);
+        }
         if (!driveConfigured(env)) {
           return json({ error: "drive-not-configured" }, 503);
         }

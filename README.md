@@ -27,7 +27,19 @@ curl -o article.epub "https://<worker>.workers.dev/export?u=<url>&deliver=both"
 | `deliver` | `file`, `drive`, `both` | `file` |
 | `folder` | Drive folder path | `DRIVE_FOLDER_PATH` var (`/Rakuten Kobo/`) |
 
-Set `AUTH_TOKEN` as a secret to require `Authorization: Bearer <token>` on `/export`.
+## Access control
+
+The `/export` endpoint is public by URL. Anyone who finds it could otherwise use `deliver=drive` to push files into **your** Drive via the stored refresh token, so:
+
+- **`deliver=drive`/`both` is refused (403) unless `AUTH_TOKEN` is set.** `deliver=file` works openly (it only costs a few ms of CPU).
+- Set `AUTH_TOKEN` to require `Authorization: Bearer <token>` on **all** `/export` calls — recommended once Drive secrets are in:
+
+  ```bash
+  npx wrangler secret put AUTH_TOKEN   # any long random string
+  curl -H "Authorization: Bearer <token>" ".../export?u=<url>&deliver=drive"
+  ```
+
+OAuth-wise there is no exposure either way: a stranger who somehow reaches your consent URL can only grant access to *their own* Drive — your refresh token and client secret live only in Worker secrets and are never served.
 
 ## Deploy
 
