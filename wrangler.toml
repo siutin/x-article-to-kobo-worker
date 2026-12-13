@@ -3,5 +3,10 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = true
+
 [vars]
 DRIVE_FOLDER_PATH = "/Rakuten Kobo/"

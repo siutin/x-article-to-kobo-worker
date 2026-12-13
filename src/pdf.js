@@ -1,10 +1,15 @@
 // PDF generator — pdf-lib port of the pdfmake half of convert.js. Renders
-// the same segment stream to A4 with standard fonts. Limitations vs the
-// extension version: WinAnsi charset only (non-Latin glyphs become '?'),
-// links render styled but not clickable.
+// the same segment stream to A4. Standard Helvetica/Courier for WinAnsi
+// text; any run containing other characters (CJK, emoji, …) is drawn with
+// an embedded Noto Sans CJK subset (hb-subset wasm) fetched at request
+// time. Limitations
+// vs the extension version: links render styled but not clickable, CJK
+// has a single weight (bold headings render regular).
 
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, PDFName } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import { parseHTML } from "linkedom";
+import hbSubsetWasm from "./harfbuzz-subset.wasm";
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
@@ -19,11 +24,125 @@ const CP1252_EXTRA =
   "\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152" +
   "\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161" +
   "\u203A\u0153\u017E\u0178\u00A0";
+const NON_WINANSI = new RegExp(
+  `[^\\x20-\\x7E${CP1252_EXTRA}\\xA1-\\xFF\\n\\t]`
+);
 const cp1252 = (s) =>
-  String(s ?? "").replace(
-    new RegExp(`[^\\x20-\\x7E${CP1252_EXTRA}\\xA1-\\xFF\\n\\t]`, "g"),
-    "?"
+  String(s ?? "").replace(new RegExp(NON_WINANSI.source, "g"), "?");
+
+// Noto Sans CJK SC (~16 MB OTF, covers zh/ja/ko) — fetched once per request,
+// cached across requests via the Workers Cache API. pdf-lib's own subsetter
+// produces fonts poppler can't read for CFF/large fonts, so we subset with
+// hb-subset (HarfBuzz wasm) and embed the result whole.
+const CJK_FONT_URL =
+  "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf";
+
+// ---- hb-subset wasm glue ----------------------------------------------------
+// The harfbuzzjs npm wrapper only exposes the shaping API, so we call the
+// hb-subset C exports directly. Workers compile wasm at deploy time — the
+// CompiledWasm rule (wrangler.toml) makes this import a WebAssembly.Module.
+
+let hbExportsCache = null;
+function hbExports() {
+  if (!hbExportsCache) {
+    hbExportsCache = new WebAssembly.Instance(hbSubsetWasm).exports;
+  }
+  return hbExportsCache;
+}
+
+// Returns a new font containing only `codepoints` (+ printable ASCII so
+// mixed-script runs keep their latin glyphs).
+function subsetFont(fontBytes, codepoints) {
+  const hb = hbExports();
+  const src =
+    fontBytes instanceof Uint8Array ? fontBytes : new Uint8Array(fontBytes);
+  const inPtr = hb.malloc(src.length);
+  // malloc may grow memory — create the view after the call.
+  new Uint8Array(hb.memory.buffer, inPtr, src.length).set(src);
+  const inBlob = hb.hb_blob_create(
+    inPtr,
+    src.length,
+    0, // HB_MEMORY_MODE_DUPLICATE
+    0,
+    0
   );
+  const face = hb.hb_face_create(inBlob, 0);
+  const input = hb.hb_subset_input_create_or_fail();
+  if (!input) throw new Error("hb_subset_input_create_or_fail failed");
+  const uniSet = hb.hb_subset_input_unicode_set(input);
+  for (const cp of codepoints) hb.hb_set_add(uniSet, cp);
+  const outFace = hb.hb_subset_or_fail(face, input);
+  if (!outFace) throw new Error("hb_subset_or_fail failed");
+  const outBlob = hb.hb_face_reference_blob(outFace);
+  const len = hb.hb_blob_get_length(outBlob);
+  const dataPtr = hb.hb_blob_get_data(outBlob, 0);
+  const out = new Uint8Array(hb.memory.buffer, dataPtr, len).slice();
+  hb.hb_blob_destroy(outBlob);
+  hb.hb_face_destroy(outFace);
+  hb.hb_subset_input_destroy(input);
+  hb.hb_face_destroy(face);
+  hb.hb_blob_destroy(inBlob);
+  hb.free(inPtr);
+  return out;
+}
+
+const usedCodepoints = (s) => {
+  const set = new Set();
+  for (let i = 0x20; i <= 0x7e; i++) set.add(i);
+  for (const ch of String(s)) set.add(ch.codePointAt(0));
+  return set;
+};
+
+async function loadCjkFont(doc, text) {
+  try {
+    const req = new Request(CJK_FONT_URL);
+    let res =
+      typeof caches !== "undefined" ? await caches.default.match(req) : null;
+    let bytes;
+    if (res && res.ok) {
+      bytes = await res.arrayBuffer();
+    } else {
+      const f = await fetch(CJK_FONT_URL);
+      if (!f.ok) return null;
+      bytes = await f.arrayBuffer();
+      if (typeof caches !== "undefined") {
+        // caches.put consumes the body — store a copy, not `res`.
+        await caches.default.put(
+          req,
+          new Response(bytes.slice(0), {
+            headers: { "Cache-Control": "public, max-age=86400" },
+          })
+        );
+      }
+    }
+    const subset = subsetFont(bytes, usedCodepoints(text));
+    return await doc.embedFont(subset, { subset: false });
+  } catch (e) {
+    console.warn("CJK font load failed:", e);
+    throw new Error(`cjk-font: ${e && e.message ? e.message : e}`);
+  }
+}
+
+// pdf-lib's isCFF check reads font.cff, which @pdf-lib/fontkit only exposes
+// as font["CFF "] — so OpenType-CFF fonts are declared CIDFontType2/FontFile2
+// (TrueType) while the stream is really an OTTO sfnt. Poppler warns and
+// stricter readers may reject it; rewrite the declared types after flush.
+function fixCffDeclaration(doc, font) {
+  try {
+    const ctx = doc.context;
+    const fontDict = ctx.lookup(font.ref);
+    const desc = ctx.lookup(fontDict.get(PDFName.of("DescendantFonts")));
+    if (!desc) return;
+    const cid = ctx.lookup(desc.get(0));
+    cid.set(PDFName.of("Subtype"), PDFName.of("CIDFontType0"));
+    const fd = ctx.lookup(cid.get(PDFName.of("FontDescriptor")));
+    const ffRef = fd.get(PDFName.of("FontFile2"));
+    if (!ffRef) return;
+    fd.delete(PDFName.of("FontFile2"));
+    fd.set(PDFName.of("FontFile3"), ffRef);
+    ctx.lookup(ffRef).dict.set(PDFName.of("Subtype"), PDFName.of("OpenType"));
+  } catch (_) {}
+}
 
 // ---- inline runs ------------------------------------------------------------
 
@@ -100,7 +219,14 @@ class Writer {
     if (run.italic) return this.fonts.italic;
     return this.fonts.regular;
   }
-  // Wrap styled runs into lines [{runs:[{text,style}],width}]; '\n' in runs = break.
+  // Returns {font, text} ready to draw — non-WinAnsi text goes to the CJK
+  // font verbatim; everything else is cp1252-sanitized for the standard fonts.
+  pickFont(text, style) {
+    if (this.fonts.cjk && NON_WINANSI.test(text))
+      return { font: this.fonts.cjk, text };
+    return { font: this.font(style), text: cp1252(text) };
+  }
+  // Wrap styled runs into lines [{runs:[{text,style,font}],width}]; '\n' in runs = break.
   wrap(runs, size, width) {
     const lines = [];
     let line = { runs: [], width: 0 };
@@ -109,10 +235,10 @@ class Writer {
       line = { runs: [], width: 0 };
     };
     const emitWord = (word, style) => {
-      const f = this.font(style);
-      const w = f.widthOfTextAtSize(cp1252(word), size * (style.scale || 1));
+      const { font: f, text } = this.pickFont(word, style);
+      const w = f.widthOfTextAtSize(text, size * (style.scale || 1));
       if (line.width + w > width && line.runs.length) flush();
-      line.runs.push({ text: word, style, width: w });
+      line.runs.push({ text, style, width: w, font: f });
       line.width += w;
     };
     for (const run of runs) {
@@ -148,10 +274,10 @@ class Writer {
       this.y -= lead;
       let x = x0;
       for (const r of line.runs) {
-        const f = this.font(r.style);
+        const f = r.font;
         const s = size * (r.style.scale || 1);
         const c = r.style.color || color;
-        this.page.drawText(cp1252(r.text), {
+        this.page.drawText(r.text, {
           x,
           y: this.y + (r.style.raise || 0) * size,
           size: s,
@@ -236,20 +362,24 @@ const plainRuns = (str) => [{ text: String(str ?? ""), style: {} }];
 // Returns { bytes: Uint8Array, pages: n }.
 export async function buildPdf(article, images) {
   const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
   const fonts = {
     regular: await doc.embedFont(StandardFonts.Helvetica),
     bold: await doc.embedFont(StandardFonts.HelveticaBold),
     italic: await doc.embedFont(StandardFonts.HelveticaOblique),
     boldItalic: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
     code: await doc.embedFont(StandardFonts.Courier),
+    cjk: NON_WINANSI.test(JSON.stringify(article))
+      ? await loadCjkFont(doc, JSON.stringify(article))
+      : null,
   };
   const w = new Writer(doc, fonts);
 
-  doc.setTitle(cp1252(article.title || "X Article"));
+  doc.setTitle(article.title || "X Article");
   const creator = article.byline
     ? `${article.byline.name}${article.byline.handle ? " " + article.byline.handle : ""}`
     : "x-article-to-kobo-worker";
-  doc.setAuthor(cp1252(creator));
+  doc.setAuthor(creator);
   doc.setProducer("x-article-to-kobo-worker (pdf-lib)");
   doc.setCreationDate(new Date());
 
@@ -336,11 +466,12 @@ export async function buildPdf(article, images) {
         for (const l of lines) {
           w.ensure(lead + 8);
           w.y -= lead;
-          w.page.drawText(cp1252(l), {
+          const { font: cf, text: ct } = w.pickFont(l, { code: true });
+          w.page.drawText(ct, {
             x: MARGIN + 8,
             y: w.y,
             size,
-            font: fonts.code,
+            font: cf,
             color: rgb(0.12, 0.12, 0.12),
           });
         }
@@ -379,6 +510,8 @@ export async function buildPdf(article, images) {
     });
   });
 
+  await doc.flush();
+  if (fonts.cjk) fixCffDeclaration(doc, fonts.cjk);
   const bytes = await doc.save();
   return { bytes, pages: pages.length };
 }
