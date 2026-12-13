@@ -15,11 +15,11 @@ folder — that trades verification for the duplicate-folder problem.)
 ## Checklist
 
 - [ ] Consent screen **In production** (publishing status)
-- [ ] App name: `xatk-worker` (or "X Article to Kobo — Worker")
+- [ ] App name: `x-article-to-kobo-worker` (or "X Article to Kobo — Worker")
 - [ ] App logo: [`docs/assets/logo-120.png`](assets/logo-120.png)
       (regenerate with `python3 tools/make-logo.py`)
 - [ ] User support email: your Gmail
-- [ ] Application home page: `https://github.com/<you>/xatk-worker`
+- [ ] Application home page: `https://github.com/<you>/x-article-to-kobo-worker`
 - [ ] Privacy policy + ToS URLs: publish `docs/privacy.md` and `docs/terms.md`
       on a **domain you own** — GitHub Pages (`*.github.io`), `workers.dev`,
       and other public suffixes are rejected by the Authorized domains check

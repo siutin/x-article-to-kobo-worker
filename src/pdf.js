@@ -248,9 +248,9 @@ export async function buildPdf(article, images) {
   doc.setTitle(cp1252(article.title || "X Article"));
   const creator = article.byline
     ? `${article.byline.name}${article.byline.handle ? " " + article.byline.handle : ""}`
-    : "xatk-worker";
+    : "x-article-to-kobo-worker";
   doc.setAuthor(cp1252(creator));
-  doc.setProducer("xatk-worker (pdf-lib)");
+  doc.setProducer("x-article-to-kobo-worker (pdf-lib)");
   doc.setCreationDate(new Date());
 
   w.drawLines([{ text: article.title || "X Article", style: { bold: true } }], {

@@ -6,7 +6,7 @@
 #
 # deliver: file (default) | drive | both
 # format:  epub (default) | pdf
-# Env:     XATK_WORKER_URL overrides the endpoint (default: deployed worker;
+# Env:     WORKER_URL overrides the endpoint (default: deployed worker;
 #          use http://localhost:8787 for `wrangler dev`).
 
 set -euo pipefail
@@ -16,7 +16,7 @@ URL="${1:?usage: tools/export.sh <article-url> [deliver] [format] [folder]}"
 DELIVER="${2:-file}"
 FORMAT="${3:-epub}"
 FOLDER="${4:-}"
-WORKER="${XATK_WORKER_URL:-https://<WORKER_URL>}"
+WORKER="${WORKER_URL:-https://<WORKER_URL>}"
 
 TOKEN="$(grep -E '^AUTH_TOKEN=' .dev.vars | cut -d= -f2- | tr -d '[:space:]' || true)"
 AUTH=()

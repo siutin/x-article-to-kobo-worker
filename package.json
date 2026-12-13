@@ -1,5 +1,5 @@
 {
-  "name": "xatk-worker",
+  "name": "x-article-to-kobo-worker",
   "version": "0.1.0",
   "description": "X Article → EPUB/PDF → file or Google Drive on Cloudflare Workers",
   "main": "index.js",

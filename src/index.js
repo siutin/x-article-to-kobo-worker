@@ -1,4 +1,4 @@
-// xatk-worker — X Article → EPUB/PDF → file or Google Drive, on Cloudflare
+// x-article-to-kobo-worker — X Article → EPUB/PDF → file or Google Drive, on Cloudflare
 // Workers. No browser: X server-renders the article body in the raw HTML.
 
 import { extractArticle } from "./extract.js";
@@ -22,7 +22,7 @@ export default {
 
     if (u.pathname === "/") {
       return json({
-        name: "xatk-worker",
+        name: "x-article-to-kobo-worker",
         usage: "POST /export {u, format?, deliver?} or GET /export?u=<url>",
         format: "epub | pdf (default epub)",
         deliver: "file | drive | both (default file)",

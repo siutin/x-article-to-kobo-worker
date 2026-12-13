@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate docs/assets/logo-120.png — xatk-worker app logo (PIL, supersampled).
+"""Generate docs/assets/logo-120.png — x-article-to-kobo-worker app logo (PIL, supersampled).
 
 Concept: dark X-navy rounded square, bold white "X" letterform, blue open
 book beneath (article -> e-reader)."""

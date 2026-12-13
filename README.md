@@ -1,4 +1,4 @@
-# xatk-worker
+# x-article-to-kobo-worker
 
 Export X (Twitter) long-form Articles to **EPUB or PDF** from a Cloudflare Worker — download the file or push it straight to a Google Drive folder (e.g. `/Rakuten Kobo/` for Kobo e-readers). No browser involved: X server-renders the article body in the raw page HTML, so a plain `fetch` + HTML parse does the whole job.
 

@@ -4,7 +4,7 @@ _Last updated: 2026-12-13_
 
 ## The Service
 
-xatk-worker ("the Service") converts publicly accessible articles on x.com into EPUB or PDF files and optionally uploads them to your Google Drive. It is provided free of charge for personal use.
+x-article-to-kobo-worker ("the Service") converts publicly accessible articles on x.com into EPUB or PDF files and optionally uploads them to your Google Drive. It is provided free of charge for personal use.
 
 ## Acceptable use
 
