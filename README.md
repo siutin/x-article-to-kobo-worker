@@ -41,6 +41,17 @@ The `/export` endpoint is public by URL. Anyone who finds it could otherwise use
 
 OAuth-wise there is no exposure either way: a stranger who somehow reaches your consent URL can only grant access to *their own* Drive — your refresh token and client secret live only in Worker secrets and are never served.
 
+## CLI helper
+
+`tools/export.sh` calls the worker for you — reads `AUTH_TOKEN` from `.dev.vars`:
+
+```bash
+tools/export.sh "https://x.com/<user>/article/<id>"            # download → out/
+tools/export.sh "https://x.com/<user>/article/<id>" drive      # Drive upload (JSON receipt)
+tools/export.sh "https://x.com/<user>/article/<id>" both pdf   # both, PDF format
+XATK_WORKER_URL=http://localhost:8787 tools/export.sh ...      # against `wrangler dev`
+```
+
 ## Deploy
 
 ```bash
