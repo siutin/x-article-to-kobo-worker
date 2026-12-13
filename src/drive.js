@@ -57,6 +57,29 @@ async function findFolder(token, name, parentId) {
   return data.files && data.files[0] ? data.files[0].id : null;
 }
 
+// Debug helper: every folder with this name the token can see (drive.file
+// only returns app-created ones — that's the point of this diagnostic).
+export async function listNamedFolders(env, name) {
+  const token = await getAccessToken(env);
+  const q =
+    `name='${String(name).replace(/'/g, "\\'")}'` +
+    ` and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const data = await driveApi(
+    token,
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}` +
+      `&fields=files(id,name,parents,webViewLink)`
+  );
+  return data.files || [];
+}
+
+async function getFileMeta(token, fileId) {
+  return driveApi(
+    token,
+    `https://www.googleapis.com/drive/v3/files/${fileId}` +
+      `?fields=id,name,parents,webViewLink`
+  );
+}
+
 async function createFolder(token, name, parentId) {
   const data = await driveApi(token, "https://www.googleapis.com/drive/v3/files", {
     method: "POST",
@@ -169,7 +192,9 @@ export async function uploadToDrive(env, bytes, filename, mime, folderPath) {
     if (!file || !file.id) {
       throw new Error("Drive upload: success response without a file id");
     }
-    return file;
+    // The resumable response omits parents/webViewLink — fetch them so the
+    // receipt shows where the file actually landed.
+    return await getFileMeta(token, file.id);
   }
   throw new Error("Drive upload: no final response from resumable session");
 }

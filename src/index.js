@@ -5,7 +5,7 @@ import { extractArticle } from "./extract.js";
 import { fetchImages } from "./images.js";
 import { buildEpub } from "./epub.js";
 import { buildPdf } from "./pdf.js";
-import { driveConfigured, uploadToDrive } from "./drive.js";
+import { driveConfigured, uploadToDrive, listNamedFolders } from "./drive.js";
 import { safeFilename, UA } from "./util.js";
 
 const MIMES = { epub: "application/epub+zip", pdf: "application/pdf" };
@@ -31,7 +31,9 @@ export default {
       });
     }
 
-    if (u.pathname !== "/export") return json({ error: "not-found" }, 404);
+    if (!["/export", "/drive/folders"].includes(u.pathname)) {
+      return json({ error: "not-found" }, 404);
+    }
     if (!["GET", "POST"].includes(request.method)) {
       return json({ error: "method-not-allowed" }, 405);
     }
@@ -39,6 +41,24 @@ export default {
       const auth = request.headers.get("Authorization") || "";
       if (auth !== `Bearer ${env.AUTH_TOKEN}`) {
         return json({ error: "unauthorized" }, 401);
+      }
+    }
+
+    // Diagnostic: which folders named X can this token see? (drive.file only
+    // returns app-created folders — the quickest way to tell a duplicate
+    // "Rakuten Kobo" from a real find.)
+    if (u.pathname === "/drive/folders") {
+      if (!driveConfigured(env)) {
+        return json({ error: "drive-not-configured" }, 503);
+      }
+      const name = u.searchParams.get("name") || "Rakuten Kobo";
+      try {
+        return json({ name, folders: await listNamedFolders(env, name) });
+      } catch (err) {
+        return json(
+          { error: "drive-list", detail: String(err && err.message ? err.message : err) },
+          502
+        );
       }
     }
 
