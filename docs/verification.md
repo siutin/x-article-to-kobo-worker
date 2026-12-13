@@ -13,13 +13,17 @@ screen, no unverified status, ability to onboard other users).
 
 - [ ] Consent screen **In production** (publishing status)
 - [ ] App name: `xatk-worker` (or "X Article to Kobo — Worker")
-- [ ] App logo: 120×120 PNG, transparent or white background
+- [ ] App logo: [`docs/assets/logo-120.png`](assets/logo-120.png)
+      (regenerate with `python3 tools/make-logo.py`)
 - [ ] User support email: your Gmail
 - [ ] Application home page: `https://github.com/<you>/xatk-worker`
-- [ ] Privacy policy URL: publish `docs/privacy.md` somewhere fetchable
-      (GitHub Pages for this repo is easiest: Settings → Pages → main `/docs`)
-- [ ] Terms of service URL: same, `docs/terms.md`
-- [ ] Authorized domain: the domain hosting the two policy pages
+- [ ] Privacy policy + ToS URLs: publish `docs/privacy.md` and `docs/terms.md`
+      on a **domain you own** — GitHub Pages (`*.github.io`), `workers.dev`,
+      and other public suffixes are rejected by the Authorized domains check
+      ("must be a top private domain"). Cheapest path: buy a small domain,
+      host the two pages on Cloudflare Pages, verify ownership in Search
+      Console, then list it as the authorized domain.
+- [ ] Authorized domain: that owned domain
 - [ ] Declared scopes: `.../auth/drive.file` only
 - [ ] Per-scope justification (below)
 - [ ] Demo video (~60s, unlisted YouTube): OAuth consent flow →
