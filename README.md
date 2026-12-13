@@ -44,7 +44,7 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
 
 1. In Google Cloud console, on the project used by the extension (or a new one): **enable the Drive API**, set the OAuth consent screen to **In production** (the default "Testing" expires refresh tokens after 7 days).
 2. Create an OAuth client of type **Web application** with redirect URI `http://127.0.0.1:8788/callback`. (This is a *different* client from the extension's "Chrome Extension" client — the extension's ID doesn't support the refresh-token flow.)
-3. Add the `https://www.googleapis.com/auth/drive` scope on the consent screen's Scopes page.
+3. Add the `https://www.googleapis.com/auth/drive.file` scope on the consent screen's Scopes page. `drive.file` is the recommended **non-sensitive** scope — it covers everything this app does (it only touches folders/files it created itself) and does not require app verification. Do **not** use the full `drive` scope; it is restricted and would need restricted-scope verification plus a third-party security assessment.
 4. Run the one-time consent helper:
 
    ```bash
