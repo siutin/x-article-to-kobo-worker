@@ -59,6 +59,15 @@ async function findFolder(token, name, parentId) {
 
 // Debug helper: every folder with this name the token can see (drive.file
 // only returns app-created ones — that's the point of this diagnostic).
+export async function tokenScope(env) {
+  const token = await getAccessToken(env);
+  const res = await fetch(
+    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
+  );
+  const data = await res.json().catch(() => ({}));
+  return data.scope || null;
+}
+
 export async function listNamedFolders(env, name, contains = false) {
   const token = await getAccessToken(env);
   const escaped = String(name).replace(/'/g, "\\'");

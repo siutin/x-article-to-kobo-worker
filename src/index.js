@@ -5,7 +5,7 @@ import { extractArticle } from "./extract.js";
 import { fetchImages } from "./images.js";
 import { buildEpub } from "./epub.js";
 import { buildPdf } from "./pdf.js";
-import { driveConfigured, uploadToDrive, listNamedFolders } from "./drive.js";
+import { driveConfigured, uploadToDrive, listNamedFolders, tokenScope } from "./drive.js";
 import { safeFilename, UA } from "./util.js";
 
 const MIMES = { epub: "application/epub+zip", pdf: "application/pdf" };
@@ -54,7 +54,11 @@ export default {
       const name = u.searchParams.get("name") || "Rakuten Kobo";
       const contains = u.searchParams.get("contains") === "1";
       try {
-        return json({ name, folders: await listNamedFolders(env, name, contains) });
+        const [scope, folders] = await Promise.all([
+          tokenScope(env),
+          listNamedFolders(env, name, contains),
+        ]);
+        return json({ scope, name, folders });
       } catch (err) {
         return json(
           { error: "drive-list", detail: String(err && err.message ? err.message : err) },
