@@ -52,8 +52,9 @@ export default {
         return json({ error: "drive-not-configured" }, 503);
       }
       const name = u.searchParams.get("name") || "Rakuten Kobo";
+      const contains = u.searchParams.get("contains") === "1";
       try {
-        return json({ name, folders: await listNamedFolders(env, name) });
+        return json({ name, folders: await listNamedFolders(env, name, contains) });
       } catch (err) {
         return json(
           { error: "drive-list", detail: String(err && err.message ? err.message : err) },
