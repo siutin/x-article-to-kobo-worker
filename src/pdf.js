@@ -9,7 +9,12 @@
 import { PDFDocument, StandardFonts, rgb, PDFName } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { parseHTML } from "linkedom";
-import hbSubsetWasm from "./harfbuzz-subset.wasm";
+import {
+  NON_WINANSI,
+  fetchCjkFontBytes,
+  subsetFont,
+  usedCodepoints,
+} from "./cjk-font.js";
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
@@ -18,103 +23,13 @@ const CONTENT_W = PAGE_W - MARGIN * 2;
 const BOTTOM = MARGIN;
 const TOP = PAGE_H - MARGIN;
 
-// WinAnsi (cp1252-ish): latin-1 plus the extra punctuation pdf-lib's
-// standard fonts can encode. Anything else would throw at draw time.
-const CP1252_EXTRA =
-  "\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152" +
-  "\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161" +
-  "\u203A\u0153\u017E\u0178\u00A0";
-const NON_WINANSI = new RegExp(
-  `[^\\x20-\\x7E${CP1252_EXTRA}\\xA1-\\xFF\\n\\t]`
-);
 const cp1252 = (s) =>
   String(s ?? "").replace(new RegExp(NON_WINANSI.source, "g"), "?");
 
-// Noto Sans CJK SC (~16 MB OTF, covers zh/ja/ko) — fetched once per request,
-// cached across requests via the Workers Cache API. pdf-lib's own subsetter
-// produces fonts poppler can't read for CFF/large fonts, so we subset with
-// hb-subset (HarfBuzz wasm) and embed the result whole.
-const CJK_FONT_URL =
-  "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf";
-
-// ---- hb-subset wasm glue ----------------------------------------------------
-// The harfbuzzjs npm wrapper only exposes the shaping API, so we call the
-// hb-subset C exports directly. Workers compile wasm at deploy time — the
-// CompiledWasm rule (wrangler.toml) makes this import a WebAssembly.Module.
-
-let hbExportsCache = null;
-function hbExports() {
-  if (!hbExportsCache) {
-    hbExportsCache = new WebAssembly.Instance(hbSubsetWasm).exports;
-  }
-  return hbExportsCache;
-}
-
-// Returns a new font containing only `codepoints` (+ printable ASCII so
-// mixed-script runs keep their latin glyphs).
-function subsetFont(fontBytes, codepoints) {
-  const hb = hbExports();
-  const src =
-    fontBytes instanceof Uint8Array ? fontBytes : new Uint8Array(fontBytes);
-  const inPtr = hb.malloc(src.length);
-  // malloc may grow memory — create the view after the call.
-  new Uint8Array(hb.memory.buffer, inPtr, src.length).set(src);
-  const inBlob = hb.hb_blob_create(
-    inPtr,
-    src.length,
-    0, // HB_MEMORY_MODE_DUPLICATE
-    0,
-    0
-  );
-  const face = hb.hb_face_create(inBlob, 0);
-  const input = hb.hb_subset_input_create_or_fail();
-  if (!input) throw new Error("hb_subset_input_create_or_fail failed");
-  const uniSet = hb.hb_subset_input_unicode_set(input);
-  for (const cp of codepoints) hb.hb_set_add(uniSet, cp);
-  const outFace = hb.hb_subset_or_fail(face, input);
-  if (!outFace) throw new Error("hb_subset_or_fail failed");
-  const outBlob = hb.hb_face_reference_blob(outFace);
-  const len = hb.hb_blob_get_length(outBlob);
-  const dataPtr = hb.hb_blob_get_data(outBlob, 0);
-  const out = new Uint8Array(hb.memory.buffer, dataPtr, len).slice();
-  hb.hb_blob_destroy(outBlob);
-  hb.hb_face_destroy(outFace);
-  hb.hb_subset_input_destroy(input);
-  hb.hb_face_destroy(face);
-  hb.hb_blob_destroy(inBlob);
-  hb.free(inPtr);
-  return out;
-}
-
-const usedCodepoints = (s) => {
-  const set = new Set();
-  for (let i = 0x20; i <= 0x7e; i++) set.add(i);
-  for (const ch of String(s)) set.add(ch.codePointAt(0));
-  return set;
-};
-
 async function loadCjkFont(doc, text) {
   try {
-    const req = new Request(CJK_FONT_URL);
-    let res =
-      typeof caches !== "undefined" ? await caches.default.match(req) : null;
-    let bytes;
-    if (res && res.ok) {
-      bytes = await res.arrayBuffer();
-    } else {
-      const f = await fetch(CJK_FONT_URL);
-      if (!f.ok) return null;
-      bytes = await f.arrayBuffer();
-      if (typeof caches !== "undefined") {
-        // caches.put consumes the body — store a copy, not `res`.
-        await caches.default.put(
-          req,
-          new Response(bytes.slice(0), {
-            headers: { "Cache-Control": "public, max-age=86400" },
-          })
-        );
-      }
-    }
+    const bytes = await fetchCjkFontBytes();
+    if (!bytes) return null;
     const subset = subsetFont(bytes, usedCodepoints(text));
     return await doc.embedFont(subset, { subset: false });
   } catch (e) {

@@ -4,6 +4,12 @@
 
 import JSZip from "jszip";
 import { esc } from "./util.js";
+import {
+  NON_WINANSI,
+  fetchCjkFontBytes,
+  subsetFont,
+  usedCodepoints,
+} from "./cjk-font.js";
 
 const xhtmlInline = (html) =>
   String(html || "").replace(/\s*<br\s*\/?>\s*/gi, "<br/>");
@@ -55,18 +61,19 @@ function visibleSegments(article) {
 }
 
 // Styled for 6" e-ink (Kobo): no background fills — large low-contrast fills
-// dither to gray slabs on e-ink, so blocks are cued by borders alone.
-const EPUB_CSS = `
-body { font-family: Georgia, "Times New Roman", serif; margin: 0; line-height: 1.55; color: #111; text-indent: 0; }
+// dither to gray slabs on e-ink, so blocks are cued by borders alone. When a
+// CJK font is embedded, it sits after the latin faces as a per-glyph fallback.
+const EPUB_CSS = (cjk) => `
+${cjk ? '@font-face { font-family: "XATK CJK"; src: url("fonts/cjk.otf"); }\n' : ""}body { font-family: Georgia, "Times New Roman"${cjk ? ', "XATK CJK"' : ""}, serif; margin: 0; line-height: 1.55; color: #111; text-indent: 0; }
 h1.title { font-size: 1.5em; margin-bottom: 0.2em; }
 p.byline { color: #555; font-size: 0.9em; margin-top: 0; }
 p.source { font-size: 0.8em; word-wrap: break-word; overflow-wrap: break-word; }
 p.source a { color: #1d9bf0; }
-h1,h2,h3,h4,h5,h6 { font-family: Helvetica, Arial, sans-serif; line-height: 1.25; }
+h1,h2,h3,h4,h5,h6 { font-family: Helvetica, Arial${cjk ? ', "XATK CJK"' : ""}, sans-serif; line-height: 1.25; }
 p { margin: 0 0 0.9em 0; text-indent: 0; orphans: 2; widows: 2; }
 blockquote { margin: 1em 0; padding: 0.4em 1em; border-left: 3px solid #1d9bf0; color: #333; }
-pre { border: 1px solid #999; padding: 0.7em; font-family: "Courier New", monospace; font-size: 0.85em; white-space: pre-wrap; word-wrap: break-word; }
-code { font-family: "Courier New", monospace; font-size: 0.9em; }
+pre { border: 1px solid #999; padding: 0.7em; font-family: "Courier New"${cjk ? ', "XATK CJK"' : ""}, monospace; font-size: 0.85em; white-space: pre-wrap; word-wrap: break-word; }
+code { font-family: "Courier New"${cjk ? ', "XATK CJK"' : ""}, monospace; font-size: 0.9em; }
 figure { margin: 1em 0; text-align: center; }
 figure img { max-width: 100%; height: auto; }
 figcaption { font-size: 0.8em; color: #666; margin-top: 0.3em; }
@@ -153,6 +160,24 @@ function segmentsToXhtml(article, images) {
   return { body: parts.join("\n"), imgIds };
 }
 
+// Dominant-script guess for dc:language — Kobo uses it for CJK line-breaking.
+function detectLang(article) {
+  const s = JSON.stringify(article);
+  let han = 0,
+    kana = 0,
+    hangul = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (c >= 0x4e00 && c <= 0x9fff) han++;
+    else if (c >= 0x3040 && c <= 0x30ff) kana++;
+    else if (c >= 0xac00 && c <= 0xd7af) hangul++;
+  }
+  if (hangul > han + kana) return "ko";
+  if (kana > 0 && kana >= han * 0.2) return "ja";
+  if (han > 0) return "zh";
+  return "en";
+}
+
 // article: {url,title,byline,publishedAt,coverUrl,segments}; images: fetchImages() result.
 // Returns { bytes: Uint8Array, fetchedImages: n }.
 export async function buildEpub(article, images) {
@@ -160,6 +185,19 @@ export async function buildEpub(article, images) {
   const byline = bylineText(article);
   const modified = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const uid = `urn:x-article-to-kobo:${Date.now()}`;
+
+  // Embed a CJK font subset when the article needs it — Kobos without CJK
+  // system fonts render tofu otherwise. Font failure degrades gracefully.
+  const allText = JSON.stringify(article);
+  let font = null;
+  if (NON_WINANSI.test(allText)) {
+    try {
+      const fontBytes = await fetchCjkFontBytes();
+      if (fontBytes) font = subsetFont(fontBytes, usedCodepoints(allText));
+    } catch (e) {
+      console.warn("CJK font embed failed:", e);
+    }
+  }
 
   const manifestImgs = [...imgIds.entries()]
     .map(([url, href]) => {
@@ -178,7 +216,7 @@ export async function buildEpub(article, images) {
     <dc:identifier id="bookid">${esc(article.url || uid)}</dc:identifier>
     <dc:title>${esc(article.title)}</dc:title>
     ${byline ? `<dc:creator>${esc(byline)}</dc:creator>` : ""}
-    <dc:language>en</dc:language>
+    <dc:language>${detectLang(article)}</dc:language>
     <dc:source>${esc(article.url || "")}</dc:source>
     <meta property="dcterms:modified">${modified}</meta>
   </metadata>
@@ -187,6 +225,7 @@ export async function buildEpub(article, images) {
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item id="css" href="style.css" media-type="text/css"/>
     <item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>
+    ${font ? '<item id="font-cjk" href="fonts/cjk.otf" media-type="font/otf"/>' : ""}
     ${manifestImgs}
   </manifest>
   <spine toc="ncx">
@@ -233,7 +272,8 @@ ${body}
   zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
   zip.file("META-INF/container.xml", containerXml);
   zip.file("OEBPS/content.opf", opf);
-  zip.file("OEBPS/style.css", EPUB_CSS);
+  zip.file("OEBPS/style.css", EPUB_CSS(!!font));
+  if (font) zip.file("OEBPS/fonts/cjk.otf", font, { binary: true });
   zip.file("OEBPS/content.xhtml", contentXhtml);
   zip.file("OEBPS/nav.xhtml", navXhtml);
   zip.file("OEBPS/toc.ncx", ncx);
