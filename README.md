@@ -67,7 +67,7 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
 
 1. In Google Cloud console, on the project used by the extension (or a new one): **enable the Drive API**, set the OAuth consent screen to **In production** (the default "Testing" expires refresh tokens after 7 days).
 2. Create an OAuth client of type **Web application** with redirect URI `http://127.0.0.1:8788/callback`. (This is a *different* client from the extension's "Chrome Extension" client — the extension's ID doesn't support the refresh-token flow.)
-3. Add the `https://www.googleapis.com/auth/drive.file` scope on the consent screen's Scopes page. `drive.file` is the recommended **non-sensitive** scope — it covers everything this app does (it only touches folders/files it created itself) and does not require app verification. Do **not** use the full `drive` scope; it is restricted and would need restricted-scope verification plus a third-party security assessment.
+3. Add the `https://www.googleapis.com/auth/drive` scope on the consent screen's Scopes page — same choice as the extension and for the same reason: `drive.file` can only see folders the app created itself, while Kobo's `Rakuten Kobo` folder almost always predates this app, so the narrower scope would land files in a duplicate folder Kobo never syncs. `drive` is a *restricted* scope — for personal use that just means one "unverified app → Advanced" click-through at consent; it would only matter if you later verify/distribute the app.
 4. Run the one-time consent helper:
 
    ```bash
@@ -86,9 +86,7 @@ The worker uses an OAuth **refresh token**, not a service account — service ac
 
 6. Optional: change `DRIVE_FOLDER_PATH` in `wrangler.toml` (`[vars]`).
 
-> Personal use needs no app verification — an unverified production app still issues refresh tokens, and `drive.file` being non-sensitive means no warning screen either. If you ever want the app verified (e.g. to let others use it), everything Google asks for is prepared in [`docs/verification.md`](docs/verification.md), with [`docs/privacy.md`](docs/privacy.md) and [`docs/terms.md`](docs/terms.md) ready to publish.
-
-> **Caveat — `drive.file` can't see folders it didn't create.** If your `Rakuten Kobo` folder already exists (e.g. you created it manually per Kobo's instructions), the worker won't find it and will create a **second** folder with the same name. Fix once: in Drive, move any existing files into the worker-created folder and delete the old one — so exactly one `Rakuten Kobo` remains and Kobo syncs the right one. (This is why the browser extension keeps the full `drive` scope; the worker accepts the trade-off to stay on a non-sensitive scope.)
+> Personal use needs no app verification — an unverified production app still issues refresh tokens; the restricted `drive` scope just shows an "unverified app" notice at consent (Advanced → Continue). If you ever want the app verified, the `drive` scope would require restricted-scope verification + a third-party security assessment — see [`docs/verification.md`](docs/verification.md), with [`docs/privacy.md`](docs/privacy.md) and [`docs/terms.md`](docs/terms.md) ready to publish.
 
 ## How it works
 

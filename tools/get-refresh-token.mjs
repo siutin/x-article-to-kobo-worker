@@ -5,10 +5,11 @@
 // Prereqs (Google Cloud console):
 //   1. OAuth consent screen set to "In production" (Testing expires refresh
 //      tokens after 7 days). "In production" does not require app
-//      verification — an unverified app still issues refresh tokens; the
-//      user just clicks through an "unverified app" notice once (and only
-//      when sensitive/restricted scopes are requested — drive.file is
-//      non-sensitive, so there is no warning at all).
+//      verification — an unverified app still issues refresh tokens.
+//      `drive` is a restricted scope, so consent shows an "unverified app"
+//      warning once — proceed via "Advanced → Continue". The full scope is
+//      deliberate: drive.file cannot see folders it didn't create, and a
+//      pre-existing "Rakuten Kobo" folder predates this app.
 //   2. OAuth client of type "Web application" with redirect URI
 //      http://127.0.0.1:8788/callback registered.
 //   3. Drive API enabled.
@@ -30,7 +31,7 @@ const authUrl =
     client_id: clientId,
     redirect_uri: REDIRECT,
     response_type: "code",
-    scope: "https://www.googleapis.com/auth/drive.file",
+    scope: "https://www.googleapis.com/auth/drive",
     access_type: "offline",
     prompt: "consent",
   });
