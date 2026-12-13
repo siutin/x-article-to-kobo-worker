@@ -1,0 +1,11 @@
+# Copy to .dev.vars for `wrangler dev`, or set as Worker secrets via
+# `npx wrangler secret put <NAME>`.
+
+# Optional shared secret — when set, /export requires "Authorization: Bearer <token>".
+AUTH_TOKEN=
+
+# Google Drive upload (OAuth "Web application" client + refresh token).
+# Leave unset to run in download-only mode.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REFRESH_TOKEN=

@@ -1,0 +1,100 @@
+# xatk-worker
+
+Export X (Twitter) long-form Articles to **EPUB or PDF** from a Cloudflare Worker — download the file or push it straight to a Google Drive folder (e.g. `/Rakuten Kobo/` for Kobo e-readers). No browser involved: X server-renders the article body in the raw page HTML, so a plain `fetch` + HTML parse does the whole job.
+
+Companion to the browser extension [x-article-to-kobo](https://github.com/siutin/x-article-to-kobo); shares the same segment model and EPUB markup.
+
+## Usage
+
+```bash
+# Download a file
+curl -o article.epub "https://<worker>.workers.dev/export?u=https://x.com/<user>/article/<id>"
+curl -o article.pdf  "https://<worker>.workers.dev/export?u=https://x.com/<user>/article/<id>&format=pdf"
+
+# Upload to Drive (returns the Drive file as JSON)
+curl -X POST https://<worker>.workers.dev/export \
+  -H 'Content-Type: application/json' \
+  -d '{"u":"https://x.com/<user>/article/<id>","format":"epub","deliver":"drive"}'
+
+# Both — bytes in the body, Drive result in X-Drive-Id / X-Drive-Link headers
+curl -o article.epub "https://<worker>.workers.dev/export?u=<url>&deliver=both"
+```
+
+| Param | Values | Default |
+|---|---|---|
+| `u` / `url` | `https://x.com/<user>/article/<id>` | required |
+| `format` | `epub`, `pdf` | `epub` |
+| `deliver` | `file`, `drive`, `both` | `file` |
+| `folder` | Drive folder path | `DRIVE_FOLDER_PATH` var (`/Rakuten Kobo/`) |
+
+Set `AUTH_TOKEN` as a secret to require `Authorization: Bearer <token>` on `/export`.
+
+## Deploy
+
+```bash
+npm install
+npm run deploy          # wrangler deploy
+```
+
+Drive upload needs three secrets (see below); without them the worker still works in `deliver=file` mode.
+
+### Google Drive setup
+
+The worker uses an OAuth **refresh token**, not a service account — service accounts have zero storage quota and can only write to Workspace Shared Drives (personal Gmail can't create them).
+
+1. In Google Cloud console, on the project used by the extension (or a new one): **enable the Drive API**, set the OAuth consent screen to **In production** (the default "Testing" expires refresh tokens after 7 days).
+2. Create an OAuth client of type **Web application** with redirect URI `http://127.0.0.1:8788/callback`. (This is a *different* client from the extension's "Chrome Extension" client — the extension's ID doesn't support the refresh-token flow.)
+3. Add the `https://www.googleapis.com/auth/drive` scope on the consent screen's Scopes page.
+4. Run the one-time consent helper:
+
+   ```bash
+   node tools/get-refresh-token.mjs <client_id> <client_secret>
+   # open the printed URL, approve, refresh token prints
+   ```
+
+5. Set the secrets:
+
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   npx wrangler secret put GOOGLE_REFRESH_TOKEN
+   npx wrangler secret put AUTH_TOKEN   # optional
+   ```
+
+6. Optional: change `DRIVE_FOLDER_PATH` in `wrangler.toml` (`[vars]`).
+
+## How it works
+
+```
+POST /export ─→ fetch(article URL) ─→ linkedom parse
+                                      ├─ og:title / author / twitter:creator /
+                                      │  article:published_time / og:image metas
+                                      └─ [data-article-body-html] → segments
+                                          (text/heading/list/quote/code/math/image)
+                ┌─────────────────────┴──────────────────────┐
+         epub.js (JSZip)                              pdf.js (pdf-lib)
+                └─────────────────────┬──────────────────────┘
+                          file bytes or Drive resumable upload
+                          (OAuth refresh-token → access token)
+```
+
+Same article data model as the extension (`title/byline/publishedAt/coverUrl/segments`), so output matches it. Note: only the public server-rendered view is reachable — articles gated behind login/Premium can't be fetched this way (use the extension for those).
+
+## Structure
+
+```
+src/index.js    — /export router, auth, format/deliver dispatch
+src/extract.js  — linkedom-based extractor (semantic flavor port + metas)
+src/sanitize.js — inline sanitizer (allowlist → sanitized inline HTML)
+src/images.js   — image fetch + magic-byte sniffing
+src/epub.js     — EPUB 3 packaging (JSZip), Kobo-tuned CSS
+src/pdf.js      — PDF renderer (pdf-lib, A4, styled inline runs)
+src/drive.js    — OAuth refresh-token exchange + resumable upload
+tools/get-refresh-token.mjs — one-time OAuth consent helper
+```
+
+## Limitations
+
+- PDF uses standard WinAnsi fonts — non-Latin glyphs (CJK, emoji) render as `?`
+- PDF hyperlinks are styled but not clickable
+- `deliver=drive` requires the secrets above; otherwise `503 drive-not-configured`
