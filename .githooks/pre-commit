@@ -1,0 +1,29 @@
+#!/bin/sh
+# Gate: no credential material, no syntax slips, bundlable worker.
+set -e
+
+files=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$files" ] && exit 0
+
+# 1. Credential-shaped filenames must never reach the public repo.
+bad=$(printf '%s\n' "$files" | grep -E '(^|/)(\.dev\.vars|\.env($|\.)|client_secret[^/]*\.json|[^/]*\.(pem|p12|key)$)' || true)
+if [ -n "$bad" ]; then
+  echo "pre-commit: refusing credential file(s):" >&2
+  printf '  %s\n' $bad >&2
+  exit 1
+fi
+
+# 2. Credential-shaped strings inside the staged diff.
+if git diff --cached -- . ':(exclude).githooks' | \
+   grep -nE 'GOCSPX-|ya29\.|1//[0-9a-zA-Z_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' >/dev/null 2>&1; then
+  echo "pre-commit: staged diff contains what looks like a Google credential/token" >&2
+  exit 1
+fi
+
+# 3. Syntax-check staged worker/tool sources.
+for f in $(printf '%s\n' "$files" | grep -E '^(src|tools)/.*\.(js|mjs)$' || true); do
+  node --check "$f"
+done
+
+# 4. Full bundle check — validates wrangler.toml + CompiledWasm rules.
+npx wrangler deploy --dry-run >/dev/null
