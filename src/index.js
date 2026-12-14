@@ -10,6 +10,24 @@ import { safeFilename, UA } from "./util.js";
 
 const MIMES = { epub: "application/epub+zip", pdf: "application/pdf" };
 
+// Share links from the X apps come in several shapes — the article view's path
+// segment is always the publishing post's ID, so status→article is a pure
+// rewrite (X's separate article entity ID only appears in /i/article/ links,
+// which are passed through as-is; if it's an entity ID the fetch just fails).
+function normalizeArticleUrl(raw) {
+  try {
+    const u = new URL(raw);
+    if (!/^(www\.|mobile\.)?(x|twitter)\.com$/i.test(u.hostname)) return null;
+    let m = u.pathname.match(/^\/([^/]+)\/(?:status|article)\/(\d+)/i);
+    if (m) return `https://x.com/${m[1]}/article/${m[2]}`;
+    m = u.pathname.match(/^\/i\/(?:web\/status|status|article)\/(\d+)/i);
+    if (m) return `https://x.com/i/article/${m[1]}`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data, null, 2), {
     status,
@@ -75,14 +93,23 @@ export default {
         return json({ error: "invalid-json" }, 400);
       }
     }
-    const articleUrl = params.u || params.url || u.searchParams.get("u");
+    const articleUrl = normalizeArticleUrl(
+      params.u || params.url || u.searchParams.get("u")
+    );
     const format = params.format || u.searchParams.get("format") || "epub";
     const deliver = params.deliver || u.searchParams.get("deliver") || "file";
     const folderPath =
       params.folder || u.searchParams.get("folder") || env.DRIVE_FOLDER_PATH;
 
-    if (!articleUrl || !/^https?:\/\/(www\.)?(x|twitter)\.com\/[^/]+\/article\/\d+/i.test(articleUrl)) {
-      return json({ error: "bad-url", expect: "https://x.com/<user>/article/<id>" }, 400);
+    if (!articleUrl) {
+      return json(
+        {
+          error: "bad-url",
+          expect:
+            "https://x.com/<user>/article/<id> or https://x.com/<user>/status/<id>",
+        },
+        400
+      );
     }
     if (!MIMES[format]) return json({ error: "bad-format" }, 400);
     if (!["file", "drive", "both"].includes(deliver)) {
