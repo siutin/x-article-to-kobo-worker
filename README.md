@@ -22,7 +22,7 @@ curl -o article.epub "https://<worker>.workers.dev/export?u=<url>&deliver=both"
 
 | Param | Values | Default |
 |---|---|---|
-| `u` / `url` | `https://x.com/<user>/article/<id>` | required |
+| `u` / `url` | `https://x.com/<user>/article/<id>` or `https://x.com/<user>/status/<id>` (share links from the X app are `/status/` URLs — the worker rewrites them) | required |
 | `format` | `epub`, `pdf` | `epub` |
 | `deliver` | `file`, `drive`, `both` | `file` |
 | `folder` | Drive folder path | `DRIVE_FOLDER_PATH` var (`/Rakuten Kobo/`) |
@@ -51,6 +51,29 @@ tools/export.sh "https://x.com/<user>/article/<id>" drive      # Drive upload (J
 tools/export.sh "https://x.com/<user>/article/<id>" both pdf   # both, PDF format
 WORKER_URL=http://localhost:8787 tools/export.sh ...           # against `wrangler dev`
 ```
+
+## iOS Shortcut
+
+`tools/make-shortcut.mjs` generates an unsigned `.shortcut` (XML plist) that
+sends a share-sheet URL to `/export`:
+
+```bash
+node tools/make-shortcut.mjs --worker https://<WORKER_URL>   # deliver=drive, epub
+node tools/make-shortcut.mjs --worker https://<WORKER_URL> --deliver file --format pdf
+```
+
+Since iOS 15 only **signed** `.shortcut` files can be installed, sign it once on
+a Mac signed into iCloud, then share the signed file or an iCloud link:
+
+```bash
+shortcuts sign --mode anyone -i "out/X Article to Kobo.shortcut" \
+  -o "X Article to Kobo (signed).shortcut"
+```
+
+At install time the shortcut asks each user for the worker URL and their
+`AUTH_TOKEN` (import questions), so **one signed file serves every user** — no
+per-user builds needed. See [`docs/ios-shortcut-generation.md`](docs/ios-shortcut-generation.md)
+for why server-side signing isn't possible and the other distribution options.
 
 ## Deploy
 

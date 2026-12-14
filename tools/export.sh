@@ -3,11 +3,12 @@
 #
 #   tools/export.sh <article-url> [deliver] [format] [folder]
 #   tools/export.sh "https://x.com/u/article/123" drive epub
+# /status/ post links work too — the worker rewrites them to /article/.
 #
 # deliver: file (default) | drive | both
 # format:  epub (default) | pdf
-# Env:     WORKER_URL overrides the endpoint (default: deployed worker;
-#          use http://localhost:8787 for `wrangler dev`).
+# Env:     WORKER_URL — your worker endpoint, required
+#          (e.g. http://localhost:8787 for `wrangler dev`).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +17,7 @@ URL="${1:?usage: tools/export.sh <article-url> [deliver] [format] [folder]}"
 DELIVER="${2:-file}"
 FORMAT="${3:-epub}"
 FOLDER="${4:-}"
-WORKER="${WORKER_URL:-https://<WORKER_URL>}"
+WORKER="${WORKER_URL:?set WORKER_URL to your worker endpoint}"
 
 TOKEN="$(grep -E '^AUTH_TOKEN=' .dev.vars | cut -d= -f2- | tr -d '[:space:]' || true)"
 AUTH=()
