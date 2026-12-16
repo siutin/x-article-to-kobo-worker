@@ -78,6 +78,14 @@ const actionOutput = (uuid, name) => ({
   OutputName: name,
 });
 
+// A whole value that is a single variable/attachment reference — how Shortcuts
+// writes explicit action inputs (WFInput). Without it, Set Variable silently
+// stores nothing and Save File gets no file.
+const attachment = (value) => ({
+  WFSerializationType: "WFTextTokenAttachment",
+  Value: value,
+});
+
 const action = (identifier, parameters) => ({
   WFWorkflowActionIdentifier: identifier,
   WFWorkflowActionParameters: { UUID: uuid(), ...parameters },
@@ -90,21 +98,31 @@ const dictValue = (items) => ({
 
 const textItem = (key, value) => ({
   WFItemType: 0,
-  WFKey: key,
-  WFValue: typeof value === "string" ? value : tokenString(value),
+  WFKey: tokenString([key]),
+  WFValue: tokenString(Array.isArray(value) ? value : [value]),
 });
 
 // --- actions ---------------------------------------------------------------
 // 0-3: two Text actions (worker URL, bearer token) parked in named variables so
 //      import questions have a clean ParameterKey to fill.
-// 4:   Get Contents of URL → GET <worker>/export?u=<share url>&…
-// 5:   drive → Show Result (JSON receipt); file|both → Save File (epub/pdf).
-const urlAction = action("is.workflow.actions.downloadurl", {
-  WFURL: tokenString([
+// 4:   Text composing the request URL — the share-sheet input gets interpolated
+//      here, so the download action's URL parameter only ever holds text.
+//      (Interpolating ExtensionInput straight into the URL param fails with
+//      "couldn't convert from Rich Text to URL" when the input is a file.)
+// 5:   Get Contents of URL → GET <worker>/export?u=<share url>&…
+// 6:   drive → Show Result (JSON receipt); file|both → Save File (epub/pdf).
+const exportUrl = action("is.workflow.actions.gettext", {
+  WFTextActionText: tokenString([
     variable("Worker Base URL"),
     "/export?u=",
     extensionInput,
     `&deliver=${DELIVER}&format=${FORMAT}`,
+  ]),
+});
+
+const urlAction = action("is.workflow.actions.downloadurl", {
+  WFURL: tokenString([
+    actionOutput(exportUrl.WFWorkflowActionParameters.UUID, "Text"),
   ]),
   WFHTTPMethod: "GET",
   ShowHeaders: true,
@@ -124,8 +142,21 @@ const last =
         ]),
       })
     : action("is.workflow.actions.documentpicker.save", {
+        WFInput: attachment(
+          actionOutput(
+            urlAction.WFWorkflowActionParameters.UUID,
+            "Contents of URL"
+          )
+        ),
         WFAskWhereToSave: true,
       });
+
+const workerText = action("is.workflow.actions.gettext", {
+  WFTextActionText: tokenString([WORKER]),
+});
+const tokenText = action("is.workflow.actions.gettext", {
+  WFTextActionText: tokenString(["paste-your-token-here"]),
+});
 
 const workflow = {
   WFWorkflowQuickActionSurfaces: [],
@@ -137,28 +168,32 @@ const workflow = {
     WFWorkflowIconGlyphNumber: 61440,
   },
   WFWorkflowTypes: ["ActionExtension", "ReceivesOnScreenContent"],
+  // URL-family items only — with file/rich-text classes accepted, a non-URL
+  // share payload reaches the URL field and dies at conversion.
   WFWorkflowInputContentItemClasses: [
     "WFURLContentItem",
     "WFSafariWebPageContentItem",
     "WFStringContentItem",
-    "WFRichTextContentItem",
   ],
   WFWorkflowOutputContentItemClasses: [],
   WFWorkflowHasShortcutInputVariables: true,
   WFWorkflowHasOutputFallback: false,
   WFWorkflowActions: [
-    action("is.workflow.actions.gettext", {
-      WFTextActionText: tokenString([WORKER]),
-    }),
+    workerText,
     action("is.workflow.actions.setvariable", {
       WFVariableName: "Worker Base URL",
+      WFInput: attachment(
+        actionOutput(workerText.WFWorkflowActionParameters.UUID, "Text")
+      ),
     }),
-    action("is.workflow.actions.gettext", {
-      WFTextActionText: tokenString(["paste-your-token-here"]),
-    }),
+    tokenText,
     action("is.workflow.actions.setvariable", {
       WFVariableName: "Auth Token",
+      WFInput: attachment(
+        actionOutput(tokenText.WFWorkflowActionParameters.UUID, "Text")
+      ),
     }),
+    exportUrl,
     urlAction,
     last,
   ],
